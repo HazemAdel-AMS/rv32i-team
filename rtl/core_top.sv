@@ -5,10 +5,21 @@
 // references into the MEM/WB registers (memwb_*_q). Do not
 // rename those signals without updating tb/tb_core.sv.
 // ============================================================
-module core_top import rv32i_pkg::*; (
+module core_top import rv32i_pkg::*; #(
+    parameter bit          VM_EN   = 1'b0,
+    parameter logic [31:0] PT_BASE = 32'h0000_3000
+) (
     input logic clk,
     input logic rst_n
 );
+
+  // ================= Global Memory Stall / Fault =================
+  logic        mem_stall;
+  logic        mem_page_fault;
+  /* verilator lint_off UNUSEDSIGNAL */
+  logic [31:0] tlb_hit_count;
+  logic [31:0] tlb_miss_count;
+  /* verilator lint_on UNUSEDSIGNAL */
 
   // ================= IF =================
   logic [31:0] if_pc, if_instr;
@@ -19,8 +30,8 @@ module core_top import rv32i_pkg::*; (
   if_stage if_stage_inst (
       .clk           (clk),
       .rst_n         (rst_n),
-      .stall         (stall_if),
-      .pc_sel_jump   (jump_taken_ex),
+      .stall         (stall_if || mem_stall),
+      .pc_sel_jump   (jump_taken_ex && !mem_stall),
       .pc_jump_target(jump_target_ex),
       .pc_out        (if_pc),
       .instr_out     (if_instr)
@@ -35,14 +46,16 @@ module core_top import rv32i_pkg::*; (
       ifid_valid_q <= 1'b0;
       ifid_pc_q    <= 32'd0;
       ifid_instr_q <= 32'h0000_0013; // NOP
-    end else if (jump_taken_ex) begin
-      ifid_valid_q <= 1'b0;
-      ifid_pc_q    <= 32'd0;
-      ifid_instr_q <= 32'h0000_0013;
-    end else if (!stall_id) begin
-      ifid_valid_q <= 1'b1;
-      ifid_pc_q    <= if_pc;
-      ifid_instr_q <= if_instr;
+    end else if (!mem_stall) begin
+      if (jump_taken_ex) begin
+        ifid_valid_q <= 1'b0;
+        ifid_pc_q    <= 32'd0;
+        ifid_instr_q <= 32'h0000_0013;
+      end else if (!stall_id) begin
+        ifid_valid_q <= 1'b1;
+        ifid_pc_q    <= if_pc;
+        ifid_instr_q <= if_instr;
+      end
     end
   end
 
@@ -87,6 +100,11 @@ module core_top import rv32i_pkg::*; (
       idex_rs1_addr_q <= 5'd0;
       idex_rs2_addr_q <= 5'd0;
       idex_rd_addr_q  <= 5'd0;
+    end else if (mem_stall) begin
+      if (wb_rd_we && (wb_rd_addr != 5'd0)) begin
+        if (wb_rd_addr == idex_rs1_addr_q) idex_rs1_q <= wb_rd_data;
+        if (wb_rd_addr == idex_rs2_addr_q) idex_rs2_q <= wb_rd_data;
+      end
     end else if (jump_taken_ex || bubble_ex) begin
       idex_valid_q    <= 1'b0;
       idex_ctrl_q     <= '0;
@@ -116,7 +134,6 @@ module core_top import rv32i_pkg::*; (
   logic [31:0] exmem_alu_result_q, exmem_pc4_q, exmem_fwd_data, memwb_wb_data_q;
   ctrl_t       exmem_ctrl_q;
 
-  // Forward PC+4 for JAL/JALR, otherwise ALU result
   assign exmem_fwd_data = (exmem_ctrl_q.wb_sel == WB_PC4) ? exmem_pc4_q : exmem_alu_result_q;
 
   ex_stage ex_stage_inst (
@@ -148,7 +165,7 @@ module core_top import rv32i_pkg::*; (
       exmem_store_data_q <= 32'd0;
       exmem_pc4_q        <= 32'd0;
       exmem_rd_addr_q    <= 5'd0;
-    end else begin
+    end else if (!mem_stall) begin
       exmem_valid_q      <= idex_valid_q;
       exmem_ctrl_q       <= idex_ctrl_q;
       exmem_alu_result_q <= ex_alu_result;
@@ -162,12 +179,20 @@ module core_top import rv32i_pkg::*; (
   logic [31:0] mem_rdata;
 
   mem_stage mem_stage_inst (
-      .clk       (clk),
-      .valid     (exmem_valid_q),
-      .ctrl      (exmem_ctrl_q),
-      .alu_result(exmem_alu_result_q),
-      .store_data(exmem_store_data_q),
-      .mem_rdata (mem_rdata)
+      .clk           (clk),
+      .rst_n         (rst_n),
+      .valid         (exmem_valid_q),
+      .ctrl          (exmem_ctrl_q),
+      .alu_result    (exmem_alu_result_q),
+      .store_data    (exmem_store_data_q),
+      .vm_en         (VM_EN),
+      .tlb_flush     (1'b0),
+      .pt_base       (PT_BASE),
+      .mem_rdata     (mem_rdata),
+      .mem_stall     (mem_stall),
+      .page_fault    (mem_page_fault),
+      .tlb_hit_count (tlb_hit_count),
+      .tlb_miss_count(tlb_miss_count)
   );
 
   // ============== MEM/WB register ==============
@@ -187,8 +212,10 @@ module core_top import rv32i_pkg::*; (
       memwb_rd_addr_q     <= 5'd0;
       memwb_store_addr_q  <= 32'd0;
       memwb_store_data_q  <= 32'd0;
+    end else if (mem_stall) begin
+      memwb_valid_q       <= 1'b0;
     end else begin
-      memwb_valid_q       <= exmem_valid_q;
+      memwb_valid_q       <= exmem_valid_q && !mem_page_fault;
       memwb_ctrl_q        <= exmem_ctrl_q;
       memwb_alu_result_q  <= exmem_alu_result_q;
       memwb_mem_rdata_q   <= mem_rdata;
