@@ -53,11 +53,25 @@ module ex_stage import rv32i_pkg::*; (
       .result(alu_result)
   );
 
+  logic branch_cond, branch_taken;
+  always_comb begin
+    unique case (ctrl.branch_funct3)
+      3'b000:  branch_cond = (rs1_fwd == rs2_fwd);
+      3'b001:  branch_cond = (rs1_fwd != rs2_fwd);
+      3'b100:  branch_cond = ($signed(rs1_fwd) <  $signed(rs2_fwd));
+      3'b101:  branch_cond = ($signed(rs1_fwd) >= $signed(rs2_fwd));
+      3'b110:  branch_cond = (rs1_fwd <  rs2_fwd);
+      3'b111:  branch_cond = (rs1_fwd >= rs2_fwd);
+      default: branch_cond = 1'b0;
+    endcase
+  end
+  assign branch_taken = ctrl.is_branch && branch_cond;
+
   // JAL target  = PC + imm
   // JALR target = (rs1 + imm) & ~1
   // Phase 2: Add branch comparator using rs1_fwd, rs2_fwd, ctrl.branch_funct3
   always_comb begin
-    jump_taken = ctrl.is_jump;
+    jump_taken = ctrl.is_jump || branch_taken;
     if (ctrl.opa_sel == OP_A_RS1) jump_target = (rs1_fwd + imm) & ~32'd1;
     else                          jump_target = pc + imm;
   end
