@@ -171,12 +171,14 @@ module id_stage import rv32i_pkg::*; (
         imm = imm_i;
       end
 
-      7'b1110011: begin // SYSTEM (EBREAK = halt; ECALL arrives in Phase 2)
+      7'b1110011: begin // SYSTEM (EBREAK = halt; ECALL/MRET = Phase 2)
         if (instr == 32'h0010_0073) begin
           ctrl.is_ebreak = 1'b1;
         end else if (instr == 32'h0000_0073) begin
           // Phase 2: set ctrl.is_ecall = 1'b1 and wire exception redirect
           ctrl.is_ecall  = 1'b1;
+        end else if (instr == 32'h3020_0073) begin // MRET encoding
+          ctrl.is_mret   = 1'b1;
         end else begin
           ctrl.illegal   = 1'b1;
         end
