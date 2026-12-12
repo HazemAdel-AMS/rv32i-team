@@ -52,6 +52,7 @@ package rv32i_pkg;
     logic        is_ecall;      // Phase 2: ECALL exception
     logic        is_ebreak;     // Clean simulation halt
     logic        illegal;       // Phase 2: Illegal instruction exception
+    logic        is_mret;       // Phase 2: MRET (return from trap handler)
   } ctrl_t;
 
 endpackage : rv32i_pkg

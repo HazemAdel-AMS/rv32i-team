@@ -21,6 +21,36 @@ module core_top import rv32i_pkg::*; #(
   logic [31:0] tlb_miss_count;
   /* verilator lint_on UNUSEDSIGNAL */
 
+  // ============== Phase 2: Exceptions & Handler Redirect ==============
+  // RISC-V cause codes (mcause values)
+  localparam logic [31:0] CAUSE_ILLEGAL          = 32'd2;
+  localparam logic [31:0] CAUSE_LOAD_MISALIGNED  = 32'd4;
+  localparam logic [31:0] CAUSE_STORE_MISALIGNED = 32'd6;
+  localparam logic [31:0] CAUSE_ECALL_M          = 32'd11;
+  localparam logic [31:0] CAUSE_LOAD_PAGE_FAULT  = 32'd13;
+  localparam logic [31:0] CAUSE_STORE_PAGE_FAULT = 32'd15;
+
+  // CSR storage (implemented inline; no software CSR instructions)
+  logic [31:0] mtvec_q;   // Trap vector base address (hardcoded 0x4)
+  logic [31:0] mepc_q;    // PC of faulting instruction
+  logic [31:0] mcause_q;  // Cause of exception
+
+  // Exception sources (one per pipeline stage)
+  logic        exc_mem;   // page fault from MEM stage (Phase 3)
+  logic        exc_ex;    // misaligned load/store from EX stage
+  logic        exc_id;    // ECALL / illegal from ID stage
+  logic        exc_eff;   // effective exception (wins priority)
+  logic [31:0] exc_eff_pc;
+  logic [31:0] exc_eff_cause;
+  logic        mret_valid;
+
+  // PC redirect
+  logic        pc_redirect;
+  logic [31:0] pc_redirect_target;
+
+  // Misaligned flag from EX stage
+  logic        ex_mem_misaligned;
+
   // ================= IF =================
   logic [31:0] if_pc, if_instr;
   logic        stall_if, stall_id, bubble_ex;
@@ -31,8 +61,8 @@ module core_top import rv32i_pkg::*; #(
       .clk           (clk),
       .rst_n         (rst_n),
       .stall         (stall_if || mem_stall),
-      .pc_sel_jump   (jump_taken_ex && !mem_stall),
-      .pc_jump_target(jump_target_ex),
+      .pc_sel_jump   (pc_redirect && !mem_stall),   // Phase 2: pc_redirect replaces jump_taken_ex
+      .pc_jump_target(pc_redirect_target),
       .pc_out        (if_pc),
       .instr_out     (if_instr)
   );
@@ -47,7 +77,7 @@ module core_top import rv32i_pkg::*; #(
       ifid_pc_q    <= 32'd0;
       ifid_instr_q <= 32'h0000_0013; // NOP
     end else if (!mem_stall) begin
-      if (jump_taken_ex) begin
+      if (pc_redirect) begin         // Phase 2: flush on any redirect
         ifid_valid_q <= 1'b0;
         ifid_pc_q    <= 32'd0;
         ifid_instr_q <= 32'h0000_0013;
@@ -105,7 +135,7 @@ module core_top import rv32i_pkg::*; #(
         if (wb_rd_addr == idex_rs1_addr_q) idex_rs1_q <= wb_rd_data;
         if (wb_rd_addr == idex_rs2_addr_q) idex_rs2_q <= wb_rd_data;
       end
-    end else if (jump_taken_ex || bubble_ex) begin
+    end else if (pc_redirect || bubble_ex) begin     // Phase 2: flush on any redirect
       idex_valid_q    <= 1'b0;
       idex_ctrl_q     <= '0;
       idex_pc_q       <= 32'd0;
@@ -149,8 +179,71 @@ module core_top import rv32i_pkg::*; #(
       .alu_result    (ex_alu_result),
       .store_data    (ex_store_data),
       .jump_target   (jump_target_ex),
-      .jump_taken    (jump_taken_ex)
+      .jump_taken    (jump_taken_ex),
+      .mem_misaligned(ex_mem_misaligned)             // Phase 2: new output
   );
+
+  // ============== Phase 2: Exception Detection & Priority ==============
+  // Priority (oldest in pipeline wins):
+  //   exc_mem (MEM) > exc_ex (EX) > jump_taken_ex (EX) > exc_id (ID) > mret (ID)
+  //
+  // Note: exc_ex and jump_taken_ex come from the same EX instruction,
+  //       so they cannot co-occur (branches never trigger misalign).
+  assign exc_mem = mem_page_fault;
+  assign exc_ex  = idex_valid_q && ex_mem_misaligned;
+  assign exc_id  = ifid_valid_q && (id_ctrl.is_ecall || id_ctrl.illegal);
+
+  // Effective exception (winner among all sources) drives CSR writes.
+  always_comb begin
+    exc_eff       = 1'b0;
+    exc_eff_pc    = 32'd0;
+    exc_eff_cause = 32'd0;
+
+    if (exc_mem) begin
+      exc_eff       = 1'b1;
+      exc_eff_pc    = exmem_pc4_q - 32'd4;
+      exc_eff_cause = exmem_ctrl_q.mem_write ? CAUSE_STORE_PAGE_FAULT
+                                             : CAUSE_LOAD_PAGE_FAULT;
+    end else if (exc_ex) begin
+      exc_eff       = 1'b1;
+      exc_eff_pc    = idex_pc_q;
+      exc_eff_cause = idex_ctrl_q.mem_write ? CAUSE_STORE_MISALIGNED
+                                            : CAUSE_LOAD_MISALIGNED;
+    end else if (jump_taken_ex) begin
+      // Older branch (EX) wins over any exception in ID.
+      exc_eff = 1'b0;
+    end else if (exc_id) begin
+      exc_eff       = 1'b1;
+      exc_eff_pc    = ifid_pc_q;
+      exc_eff_cause = id_ctrl.illegal ? CAUSE_ILLEGAL : CAUSE_ECALL_M;
+    end
+  end
+
+  // MRET valid only if no older event wins.
+  assign mret_valid = ifid_valid_q && id_ctrl.is_mret
+                      && !exc_mem && !exc_ex && !jump_taken_ex && !exc_id;
+
+  // Unified PC redirect (extends the existing jump mechanism)
+  assign pc_redirect = exc_mem || exc_ex || jump_taken_ex || exc_id || mret_valid;
+
+  assign pc_redirect_target =
+      exc_mem       ? mtvec_q        :
+      exc_ex        ? mtvec_q        :
+      jump_taken_ex ? jump_target_ex :
+      exc_id        ? mtvec_q        :
+                      mepc_q;
+
+  // CSR update on effective exception.
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      mtvec_q  <= 32'h0000_0004;  // Trap handler entry (test programs)
+      mepc_q   <= 32'd0;
+      mcause_q <= 32'd0;
+    end else if (!mem_stall && exc_eff) begin
+      mepc_q   <= exc_eff_pc;
+      mcause_q <= exc_eff_cause;
+    end
+  end
 
   // ============== EX/MEM register ==============
   logic        exmem_valid_q;
@@ -166,12 +259,21 @@ module core_top import rv32i_pkg::*; #(
       exmem_pc4_q        <= 32'd0;
       exmem_rd_addr_q    <= 5'd0;
     end else if (!mem_stall) begin
-      exmem_valid_q      <= idex_valid_q;
-      exmem_ctrl_q       <= idex_ctrl_q;
-      exmem_alu_result_q <= ex_alu_result;
-      exmem_store_data_q <= ex_store_data;
-      exmem_pc4_q        <= idex_pc_q + 32'd4;
-      exmem_rd_addr_q    <= idex_rd_addr_q;
+      if (exc_ex || exc_mem) begin                  // Phase 2: flush EX/MEM
+        exmem_valid_q      <= 1'b0;
+        exmem_ctrl_q       <= '0;
+        exmem_alu_result_q <= 32'd0;
+        exmem_store_data_q <= 32'd0;
+        exmem_pc4_q        <= 32'd0;
+        exmem_rd_addr_q    <= 5'd0;
+      end else begin
+        exmem_valid_q      <= idex_valid_q;
+        exmem_ctrl_q       <= idex_ctrl_q;
+        exmem_alu_result_q <= ex_alu_result;
+        exmem_store_data_q <= ex_store_data;
+        exmem_pc4_q        <= idex_pc_q + 32'd4;
+        exmem_rd_addr_q    <= idex_rd_addr_q;
+      end
     end
   end
 
