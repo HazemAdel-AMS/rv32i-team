@@ -3,7 +3,11 @@
 // Pipeline order (PIPT): MEM (vaddr) -> TLB -> Cache -> dmem
 // PTW reads PTEs directly from dmem while tlb_stall == 1.
 // ============================================================
-module mem_stage import rv32i_pkg::*; (
+module mem_stage import rv32i_pkg::*; #(
+    parameter int CACHE_SETS  = 16,
+    parameter int CACHE_BLK   = 16,
+    parameter int CACHE_ASSOC = 1
+) (
     input  logic        clk,
     input  logic        rst_n,
     input  logic        valid,
@@ -75,13 +79,13 @@ module mem_stage import rv32i_pkg::*; (
       .miss_count  (tlb_miss_count)
   );
 
-  // ---------------- Cache (uses teammate's exact ports) ----------------
+  // ---------------- Configurable Cache (DM / 2-Way) ----------------
   assign cache_req_valid = mem_req && tlb_valid && !page_fault;
 
   cache #(
-      .NUM_SETS  (16),
-      .BLOCK_SIZE(16),
-      .ASSOC     (1)
+      .NUM_SETS  (CACHE_SETS),
+      .BLOCK_SIZE(CACHE_BLK),
+      .ASSOC     (CACHE_ASSOC)
   ) cache_inst (
       .clk           (clk),
       .rst_n         (rst_n),
@@ -140,4 +144,3 @@ module mem_stage import rv32i_pkg::*; (
   );
 
 endmodule : mem_stage
-
