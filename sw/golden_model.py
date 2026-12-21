@@ -50,6 +50,7 @@ class RV32ICore:
         self.mem = bytearray(16384)
         self.regs = [0] * 32
         self.pc = 0
+        self.mepc = 0
         self.trap_vector = trap_vector
         self.log_lines = []
 
@@ -219,6 +220,9 @@ class RV32ICore:
         elif opcode == 0b1110011:  # SYSTEM
             if instr == 0x00100073:  # EBREAK
                 raise Halt(f"EBREAK at PC=0x{pc:08x}")
+            if instr == 0x30200073:  # MRET
+                self.pc = self.mepc
+                return
             if instr == 0x00000073:  # ECALL
                 raise Trap("ECALL", pc)
             raise Trap(f"illegal SYSTEM instr 0x{instr:08x}", pc)
@@ -252,6 +256,9 @@ def main():
     program = load_hex(args.program)
     core = RV32ICore(program, trap_vector=args.trap_vector)
 
+    if core.trap_vector is None and 0x30200073 in program:
+        core.trap_vector = 0x4  # same as mtvec in core_top
+
     for _ in range(args.max_instrs):
         try:
             core.step()
@@ -260,6 +267,7 @@ def main():
             break
         except Trap as t:
             if core.trap_vector is not None:
+                core.mepc = t.pc
                 core.pc = core.trap_vector
             else:
                 print(f"golden_model: trap ({t})", file=sys.stderr)

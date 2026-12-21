@@ -228,6 +228,8 @@ def assemble(source: str):
                     rs1 = parse_reg(args[1])
                     imm = parse_imm(args[2], labels, pc)
                 word = enc_i(0b1100111, rd, 0x0, rs1, imm)
+            elif op == "mret":
+                word = 0x30200073
             elif op == "ecall":
                 word = 0x00000073
             elif op == "ebreak":

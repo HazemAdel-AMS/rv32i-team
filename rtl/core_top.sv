@@ -442,4 +442,60 @@ module core_top import rv32i_pkg::*; #(
       .bubble_ex      (bubble_ex)
   );
 
+
+  // ================= Bonus: Assertions =================
+  logic chk_en_q, p_stall_q, p_bubble_q, p_trap_q;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      chk_en_q   <= 1'b0;
+      p_stall_q  <= 1'b0;
+      p_bubble_q <= 1'b0;
+      p_trap_q   <= 1'b0;
+    end else begin
+      chk_en_q   <= 1'b1;
+      p_stall_q  <= mem_stall;
+      p_bubble_q <= bubble_ex && !mem_stall && !pc_redirect;
+      p_trap_q   <= exc_eff && !mem_stall;
+
+      // A1: no double retirement while MEM is stalled
+      a_no_double_retire: assert (!(p_stall_q && memwb_valid_q));
+      // A2: no forwarding from invalid/squashed slots
+      a_fwd_valid: assert (!((fwd_a_sel == 2'b01 || fwd_b_sel == 2'b01) && !exmem_valid_q) &&
+                           !((fwd_a_sel == 2'b10 || fwd_b_sel == 2'b10) && !memwb_valid_q));
+      // A3: x0 is never forwarded
+      a_no_x0_fwd: assert (!((fwd_a_sel == 2'b01 && exmem_rd_addr_q == 5'd0) ||
+                             (fwd_b_sel == 2'b01 && exmem_rd_addr_q == 5'd0) ||
+                             (fwd_a_sel == 2'b10 && memwb_rd_addr_q == 5'd0) ||
+                             (fwd_b_sel == 2'b10 && memwb_rd_addr_q == 5'd0)));
+      // A4: load-use stall lasts one cycle
+      a_one_bubble: assert (!(p_bubble_q && bubble_ex));
+      // A5: trap redirects to the handler by the next cycle
+      a_trap_redirect: assert (!p_trap_q || (if_pc == mtvec_q && !ifid_valid_q));
+    end
+  end
+
+  // ================= Bonus: Coverage =================
+  c_fwd_exmem:  cover property (@(posedge clk) chk_en_q && (fwd_a_sel == 2'b01 || fwd_b_sel == 2'b01));
+  c_fwd_memwb:  cover property (@(posedge clk) chk_en_q && (fwd_a_sel == 2'b10 || fwd_b_sel == 2'b10));
+  c_load_use:   cover property (@(posedge clk) chk_en_q && bubble_ex);
+  c_br_taken:   cover property (@(posedge clk) chk_en_q && bp_update_en && idex_ctrl_q.is_branch && jump_taken_ex);
+  c_br_not:     cover property (@(posedge clk) chk_en_q && bp_update_en && idex_ctrl_q.is_branch && !jump_taken_ex);
+  c_mispredict: cover property (@(posedge clk) chk_en_q && bp_update_en && mispredict_ex);
+  c_pred_ok:    cover property (@(posedge clk) chk_en_q && bp_update_en && !mispredict_ex);
+  c_illegal:    cover property (@(posedge clk) chk_en_q && exc_eff && exc_eff_cause == CAUSE_ILLEGAL);
+  c_ecall:      cover property (@(posedge clk) chk_en_q && exc_eff && exc_eff_cause == CAUSE_ECALL_M);
+  c_load_mis:   cover property (@(posedge clk) chk_en_q && exc_eff && exc_eff_cause == CAUSE_LOAD_MISALIGNED);
+  c_store_mis:  cover property (@(posedge clk) chk_en_q && exc_eff && exc_eff_cause == CAUSE_STORE_MISALIGNED);
+  c_page_fault: cover property (@(posedge clk) chk_en_q && mem_page_fault);
+  c_mret:       cover property (@(posedge clk) chk_en_q && mret_valid);
+  c_mem_stall:  cover property (@(posedge clk) chk_en_q && mem_stall);
+  c_mem_done:   cover property (@(posedge clk) chk_en_q && exmem_valid_q && (exmem_ctrl_q.mem_read || exmem_ctrl_q.mem_write) && !mem_stall);
+  c_tlb_hit:    cover property (@(posedge clk) chk_en_q && tlb_hit_count != 32'd0);
+  c_tlb_miss:   cover property (@(posedge clk) chk_en_q && tlb_miss_count != 32'd0);
+
+`ifdef VM_COV
+  final $c("Verilated::threadContextp()->coveragep()->write(\"coverage.dat\");");
+`endif
+
 endmodule : core_top
