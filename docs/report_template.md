@@ -173,6 +173,14 @@ Five directed `.s` programs were written; all PASS against `sw/golden_model.py`,
 
 *Figure 2.1: ECALL trap cycle — `exc_id=1`, `exc_eff=1`, `pc_redirect=1`, `if_pc←0x4`, `mepc_q←0x14`, `mcause_q←11`. IF/ID and ID/EX valid bits drop to 0 one cycle later.*
 
+![Illegal instruction trap](screenshots/ss_illegal.png)
+
+*Figure 2.4: Illegal instruction trap cycle — `exc_id=1` (`.word 0xFFFFFFFF` decoded in ID), `exc_eff=1`, `pc_redirect=1`, `mepc_q←0x0C`, `mcause_q←2`. IF/ID and ID/EX are flushed; PC redirects to `mtvec=0x4`.*
+
+![Misaligned load trap](screenshots/ss_misaligned_load.png)
+
+*Figure 2.5: Misaligned load trap cycle — `exc_ex=1` (`lw` at 0x1001 computed in EX), `exc_eff=1`, `pc_redirect=1`, `mepc_q←0x10`, `mcause_q←4`. EX/MEM is flushed so the faulting `lw` does not advance to MEM/WB; PC redirects to `mtvec=0x4`.*
+
 ![Misaligned store trap](screenshots/ss_misaligned_store.png)
 
 *Figure 2.2: Misaligned store trap cycle — `exc_ex=1`, `exc_eff=1`, `mepc_q←0x14`, `mcause_q←6`. EX/MEM flushed so the faulting `sw` does not advance to MEM/WB.*
