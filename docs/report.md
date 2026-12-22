@@ -40,6 +40,12 @@ The program uses `addi`, `lui`, `add`, `sub`, `xor`, `sw`, `lw` and `ebreak`. Pr
 * **AI Output Summary:** Claude wrote the hazard-free test program.
 * **Verification & Corrections:** Ran it in Verilator and compared the retirement trace with `golden_model.py` (PASS).
 
+#### Additional use: Phase 0 and Phase 1 demo
+* **Tool(s) Used:** Gemini
+* **Prompts / Questions Asked:** Commands to test against the golden model, GTKWave signal selection, and screen recording setup.
+* **AI Output Summary:** Verification guidance (e.g. `make test`, comparing `golden_log.txt` with `retire_log.txt`), organizing the pipeline signals, and demo preparation.
+* **Verification & Corrections:** AI was used as a supporting guide only. No core RTL design or implementation logic was generated with AI for this part.
+
 ---
 
 ## 1. Phase 1: Pipeline Hazards, Forwarding & Load-Use Stalling
@@ -60,10 +66,17 @@ The program uses `addi`, `lui`, `add`, `sub`, `xor`, `sw`, `lw` and `ebreak`. Pr
 ![Load-use stall and forwarding](screenshots/ss_loaduse.png)
 
 ### 1.3 Explicit AI Usage (Phase 1)
-* **Tool(s) Used:** Claude (directed tests). Gemini (`hazard_unit.sv`).
-* **Prompts / Questions Asked:** Which Phase 1 tests are missing. **TODO:** design prompts.
+#### RTL, verification and demo
+* **Tool(s) Used:** Gemini
+* **Prompts / Questions Asked:** Test commands, waveform signal selection and demo preparation.
+* **AI Output Summary:** Supporting guidance only.
+* **Verification & Corrections:** No core RTL design or implementation logic was generated with AI.
+
+#### Additional directed tests
+* **Tool(s) Used:** Claude
+* **Prompts / Questions Asked:** Which Phase 1 tests are missing.
 * **AI Output Summary:** Claude wrote the five `haz_*.s` tests.
-* **Verification & Corrections:** All five passed against `golden_model.py`. **TODO:** checks and corrections made to the RTL.
+* **Verification & Corrections:** All five passed against `golden_model.py`.
 
 ---
 
@@ -266,6 +279,12 @@ DeepSeek — conversational sessions for Phase 2 exception design, RTL generatio
 * MRET support was added to `sw/asm.py` and `sw/golden_model.py` with Claude's help; `mret_test.s` passes (5 retirements).
 * The branch predictor and `phase0_basic.s` are now complete. The earlier notes that MRET could not be tested no longer apply.
 
+#### Phase 2: Branches and Flush (AI use)
+* **Tool(s) Used:** Gemini
+* **Prompts / Questions Asked:** How to reuse the jump flush path for B-type branches; drafting a directed branch/flush test; reading `dump.vcd` signals in GTKWave.
+* **AI Output Summary:** Starter snippets for the `7'b1100011` decode case in `rtl/id_stage.sv`, the branch comparator in `rtl/ex_stage.sv`, and `tb/programs/branch_basic.s`.
+* **Verification & Corrections:** Reviewed `git diff` manually, fixed paste/formatting issues at the end of `branch_basic.s`, confirmed tests pass against `golden_model.py`, and inspected the 2-cycle flush (`ifid_valid_q` / `idex_valid_q`) in GTKWave before merging PR #2.
+
 ---
 
 ## 3. Phase 3: Memory Hierarchy (Caches & TLB)
@@ -290,9 +309,16 @@ In `tb_phase3_bench`, cache misses added 15 stall cycles out of 337. The low rat
 ![TLB miss and hit](screenshots/ss_tlb.png)
 
 ### 3.3 Explicit AI Usage (Phase 3)
-* **Tool(s) Used:** Claude
-* **Prompts / Questions Asked:** **TODO**
-* **AI Output Summary:** **TODO**
+#### Data cache
+* **Tool(s) Used:** Gemini
+* **Prompts / Questions Asked:** Reviewing cache logic and tests; fixing subword loads.
+* **AI Output Summary:** Helped review the cache module and testbench and fix subword load handling in `mem_stage.sv`.
+* **Verification & Corrections:** Tested in Verilator: `tb_cache` and `tb_vm` passed, and `tb_core` passed 8 of 9 at that stage. All tests pass in the final regression.
+
+#### Concepts, simulation and results (Phases 2 and 3)
+* **Tool(s) Used:** Gemini
+* **Prompts / Questions Asked:** Explaining JAL/JALR, BHT/BTB, PIPT, PTW/PTE, `mcause`/`mepc` and deadlock-free page-fault handling; Verilator commands for WSL; meaning of testbench cases, workloads and metrics.
+* **AI Output Summary:** Simplified explanations, commands to compile and run the testbenches, and interpretation of CPI, stalls, hit/miss rates and speedup.
 * **Verification & Corrections:** **TODO**
 
 ---
@@ -319,3 +345,5 @@ No assertion failed in the simulations that include `core_top`.
 * **AI Output Summary:** Claude wrote the assertions, cover points, coverage scripts and MRET support.
 * **Verification & Corrections:** All tests were re-run in Verilator. The first run saved no coverage file, so a `final` block was added. The merged annotate report showed false zeros, so counts are summed by `scripts/sum_coverage.py`.
 
+#### Report preparation
+Claude helped run the final regression and benchmarks and drafted parts of this report from the source code and simulation results.
