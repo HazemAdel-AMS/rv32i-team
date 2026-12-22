@@ -171,6 +171,9 @@ On the cycle `pc_redirect` is asserted, `if_stage.pc_q` loads `pc_redirect_targe
 
 Five directed `.s` programs were written; all PASS against `sw/golden_model.py`, and all retire logs match `golden_log.txt` exactly. Detailed per-test results are in the table in Section 2.2, and the waveforms (`dump.vcd`, screenshots in `docs/screenshots/`) confirm the signal assertions.
 
+#### Branches
+`id_stage.sv` decodes opcode `1100011` (funct3 `010` and `011` are illegal). `ex_stage.sv` compares the forwarded operands for BEQ, BNE, BLT, BGE, BLTU and BGEU. A mispredicted branch flushes IF/ID and ID/EX and redirects the PC.
+
 #### Branch Predictor
 
 `rtl/branch_predictor.sv` provides 2-bit saturating-counter prediction with a BTB (64 entries by default, `BP_ENTRIES`). The fetch PC is looked up in IF. EX updates the predictor, and on a wrong direction or target it flushes IF/ID and ID/EX and redirects to the correct next PC.
@@ -189,6 +192,8 @@ The BHT and BTB are indexed by `PC[7:2]`. Each BTB entry holds a valid bit, a 24
 | `tb/programs/misaligned_store_test.s` | `sw` at 0x1002 — word misalign in EX (mcause=6) | 3 retirements (x1=0x1000, x1=0x1002, x2=0x2a); trap; handler halts | PASS |
 | `tb/programs/exception_in_shadow_test.s` | ECALL in the shadow of a taken BEQ | 2 retirements (x1=5, x2=9); ECALL flushed, NO wrong-path retirement, NO trap | PASS |
 | `tb/programs/sample_branch.s` | Loop branch (`BNE`) | `mem[4] == 15` | PASS |
+| `tb/programs/branch_basic.s` | All six branch types and flush | Matches `golden_model.py` | PASS |
+| `tb/programs/mret_test.s` | ECALL, handler, MRET return | Matches `golden_model.py` | PASS |
 
 **Waveform verification (screenshots in `docs/screenshots/`):**
 
@@ -292,6 +297,7 @@ DeepSeek — conversational sessions for Phase 2 exception design, RTL generatio
 ### 3.1 Design Summary
 * **Cache (`rtl/cache.sv`):** 16 sets, 16-byte blocks (256 bytes), direct-mapped by default, with an optional 2-way mode using 1-bit LRU. Write-through, no-write-allocate. A read miss goes through IDLE, FILL (4 words) and DONE states; `tb_cache` measured 5 stall cycles per read miss.
 * **TLB (`rtl/tlb.sv`):** 8 entries, fully associative, 4 KB pages, true-LRU replacement. A hardware single-level page table walker reads the PTE at `pt_base + (VPN << 2)`; the PTE holds PPN[31:12], W, R and V. An invalid entry or missing permission raises a page fault. `vm_en=0` passes addresses through unchanged.
+* **Scope:** the cache and TLB are on the data path only; instruction fetch reads `imem` directly.
 
 ### 3.2 Verification Testbenches, Test Cases & Hit-Rate Measurements
 | Testbench | Access Pattern | Cache Hit Rate | TLB Hit Rate | CPI |
