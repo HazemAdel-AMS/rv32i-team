@@ -344,7 +344,6 @@ In workload 1, two addresses map to the same direct-mapped set and keep evicting
 * **Tool(s) Used:** Gemini
 * **Prompts / Questions Asked:** Explaining JAL/JALR, BHT/BTB, PIPT, PTW/PTE, `mcause`/`mepc` and deadlock-free page-fault handling; Verilator commands for WSL; meaning of testbench cases, workloads and metrics.
 * **AI Output Summary:** Simplified explanations, commands to compile and run the testbenches, and interpretation of CPI, stalls, hit/miss rates and speedup.
-* **Verification & Corrections:** **TODO**
 
 ---
 
