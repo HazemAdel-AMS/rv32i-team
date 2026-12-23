@@ -209,6 +209,14 @@ The BHT and BTB are indexed by `PC[7:2]`. Each BTB entry holds a valid bit, a 24
 
 *Figure 2.3: Exception-in-branch-shadow — `jump_taken_ex=1` and `exc_id=1` fire in the same cycle; `exc_eff=0` (branch wins); `mepc_q`/`mcause_q` stay at 0 (no CSR pollution).*
 
+![Illegal instruction trap](screenshots/ss_illegal.png)
+
+*Figure 2.4: Illegal instruction trap cycle — `exc_id=1` (`.word 0xFFFFFFFF` decoded in ID), `exc_eff=1`, `pc_redirect=1`, `mepc_q←0x0C`, `mcause_q←2`. IF/ID and ID/EX are flushed; PC redirects to `mtvec=0x4`.*
+
+![Misaligned load trap](screenshots/ss_misaligned_load.png)
+
+*Figure 2.5: Misaligned load trap cycle — `exc_ex=1` (`lw` at 0x1001 computed in EX), `exc_eff=1`, `pc_redirect=1`, `mepc_q←0x10`, `mcause_q←4`. EX/MEM is flushed so the faulting `lw` does not advance to MEM/WB; PC redirects to `mtvec=0x4`.*
+
 **Static (Always Not-Taken) vs. Dynamic (2-Bit Predictor) Comparison** (`tb/tb_bp_bench.sv`):
 
 | Workload | Predictor | Cycles | Retired | CPI | Misprediction (branches + jumps) |
