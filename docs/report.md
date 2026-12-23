@@ -302,13 +302,32 @@ DeepSeek — conversational sessions for Phase 2 exception design, RTL generatio
 ### 3.2 Verification Testbenches, Test Cases & Hit-Rate Measurements
 | Testbench | Access Pattern | Cache Hit Rate | TLB Hit Rate | CPI |
 | :--- | :--- | :---: | :---: | :---: |
-| `tb_cache.sv` | Directed + 500 random accesses | 20.9% (108/517) | - | - |
+| `tb_cache.sv`, direct-mapped | Directed + 500 random accesses | 20.9% (108/517) | - | - |
+| `tb_cache.sv`, 2-way | Directed + 500 random accesses | 46.6% (241/517) | - | - |
 | `tb_tlb.sv` | Directed hit, miss, fault, LRU | - | 23.5% (4/17) | - |
 | `tb_vm.sv` | End-to-end with VM enabled | - | 83.33% (15/18) | 2.447 |
-| `tb_phase3_bench.sv` | Workload 0 | 96.9% (93/96) | 97.9% (94/96) | 1.567 |
-| `tb_phase3_vm_fault.sv` | Page fault (mcause=13) | - | - | - |
 
-In `tb_phase3_bench`, cache misses added 15 stall cycles out of 337. The low rates in `tb_cache` and `tb_tlb` come from tests that force misses on purpose.
+**Direct-mapped (16 sets) vs. 2-way (8 sets), same 256-byte capacity** (`tb_phase3_bench.sv`):
+
+| Workload | Cache | Cycles | CPI | Cache Hit Rate | Cache Stalls | TLB Hit Rate |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| 0: high locality | DM | 337 | 1.567 | 96.9% | 15 | 97.9% |
+| 0: high locality | 2-way | 337 | 1.567 | 96.9% | 15 | 97.9% |
+| 1: conflict | DM | 303 | 2.971 | 0.0% | 160 | 96.9% |
+| 1: conflict | 2-way | 153 | 1.500 | 93.8% | 10 | 96.9% |
+| 2: TLB thrash | DM | 186 | 2.696 | 50.0% | 50 | 0.0% |
+| 2: TLB thrash | 2-way | 186 | 2.696 | 50.0% | 50 | 0.0% |
+
+In workload 1, two addresses map to the same direct-mapped set and keep evicting each other. Two ways hold both, cutting CPI by 49.5%. Workload 2 cycles through 10 pages with an 8-entry LRU TLB, so every lookup misses; cache associativity does not change this.
+
+**Page-fault cases** (`tb_phase3_vm_fault.sv`), all PASS:
+
+| Case | Scenario | mcause |
+| :---: | :--- | :---: |
+| 0 | Load from an invalid page | 13 |
+| 1 | Store to a read-only page (TLB miss) | 15 |
+| 2 | Store to an invalid page | 15 |
+| 3 | Store to a read-only page (TLB hit) | 15 |
 
 ![Cache miss, refill and hit](screenshots/ss_cache.png)
 
